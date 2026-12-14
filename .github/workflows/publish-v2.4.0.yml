@@ -12,8 +12,8 @@ concurrency: publish-codex-mist-v2-4-0
 
 jobs:
   publish:
-    # Only the push immediately following the audited v2.4.0 source commit.
-    if: github.repository == 'frandy1102/frandy1102-codex-mist' && github.event.before == 'ae1617e26accccc0ab36883aaad808d70e934f78'
+    # Limit the trigger to this single publishing fix, with the same pinned source.
+    if: github.repository == 'frandy1102/frandy1102-codex-mist' && github.event.before == 'f09e7f48a78bd9249f5eb70039e7d0a4f50d9a96'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -28,8 +28,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GH_REPO/contents/downloads/$ZIP?ref=$SOURCE" > "$ZIP"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+            "https://raw.githubusercontent.com/$GH_REPO/$SOURCE/downloads/$ZIP" --output "$ZIP"
           printf '%s  %s\n' "$EXPECTED" "$ZIP" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           unzip -tq "$ZIP"
@@ -76,7 +76,11 @@ jobs:
           gh release view "$TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,assets,url > release.json
           jq -e --arg z "$ZIP" '(.isDraft == false) and (.isPrerelease == false) and
             any(.assets[]; .name == $z) and any(.assets[]; .name == "SHA256SUMS.txt")' release.json
-          gh release download "$TAG" --repo "$GH_REPO" -p "$ZIP" -p SHA256SUMS.txt -D verify
+          mkdir -p verify
+          for file in "$ZIP" SHA256SUMS.txt; do
+            curl -fsSL --retry 4 --retry-all-errors \
+              "https://github.com/$GH_REPO/releases/download/$TAG/$file" -o "verify/$file"
+          done
           cmp SHA256SUMS.txt verify/SHA256SUMS.txt
           (cd verify && sha256sum --check SHA256SUMS.txt)
           jq -r .url release.json >> "$GITHUB_STEP_SUMMARY"
