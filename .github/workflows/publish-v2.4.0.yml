@@ -1,0 +1,82 @@
+name: Publish Codex Mist v2.4.0
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v2.4.0.yml']
+
+permissions:
+  contents: write
+
+concurrency: publish-codex-mist-v2-4-0
+
+jobs:
+  publish:
+    # Only the push immediately following the audited v2.4.0 source commit.
+    if: github.repository == 'frandy1102/frandy1102-codex-mist' && github.event.before == 'ae1617e26accccc0ab36883aaad808d70e934f78'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: ae1617e26accccc0ab36883aaad808d70e934f78
+      TAG: v2.4.0
+      ZIP: Codex-Mist-v2.4.0-win-x64.zip
+      EXPECTED: 7e984811f9a9edc6cef03d2bfaa881c81ec25bfcc4a2a9b60cd960323693bf16
+    steps:
+      - name: Fetch the pinned archive without executing repository code
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GH_REPO/contents/downloads/$ZIP?ref=$SOURCE" > "$ZIP"
+          printf '%s  %s\n' "$EXPECTED" "$ZIP" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          unzip -tq "$ZIP"
+
+      - name: Create the public stable release, never replace an existing asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" \
+            --jq '.[] | select(.ref == "refs/tags/v2.4.0") | .object.sha')
+          if [[ -n "$ref" && "$ref" != "$SOURCE" ]]; then
+            echo "::error::The version tag already points to a different object."
+            exit 1
+          fi
+          if ! gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            cat > notes.md <<'NOTES'
+          **Windows 11 x64 便携版** · 适用于微软商店版 Codex
+
+          请下载下方 Assets 中的 **Codex-Mist-v2.4.0-win-x64.zip**，不要选 Source code。完整解压后，双击 **MistStudio.exe**。
+
+          ### 更新内容
+          - 切到 PyCharm 等其他应用时，Codex 露出的部分继续播放壁纸。
+          - 修复多窗口遮挡，壁纸不会盖住前面的应用。
+          - 支持逐显示器 DPI，修复不同缩放比例下的偏移和越界。
+
+          ### 第一次使用
+          选择「本地文件」里的示例图 `dusk.png`，调整效果，点击「应用到 Codex」。如需自动加载，右击托盘图标，勾选「随 Codex 启停」。本地文件不需要 Wallpaper Engine。
+
+          **升级**：先取消联动并退出旧版。解压新版后，可复制旧目录的 `偏好.json` 保留配置。
+
+          程序未签名。可用 PowerShell 执行 `Get-FileHash .\Codex-Mist-v2.4.0-win-x64.zip -Algorithm SHA256`，与下方 SHA256SUMS.txt 核对。
+
+          [使用说明](https://github.com/frandy1102/frandy1102-codex-mist/blob/v2.4.0/README.md) · [反馈问题](https://github.com/frandy1102/frandy1102-codex-mist/issues)
+          NOTES
+            gh release create "$TAG" "$ZIP" SHA256SUMS.txt --repo "$GH_REPO" \
+              --target "$SOURCE" --latest --title "雾面 · Codex Mist v2.4.0" --notes-file notes.md
+          fi
+
+      - name: Verify public release, tag and downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          gh release view "$TAG" --repo "$GH_REPO" --json isDraft,isPrerelease,assets,url > release.json
+          jq -e --arg z "$ZIP" '(.isDraft == false) and (.isPrerelease == false) and
+            any(.assets[]; .name == $z) and any(.assets[]; .name == "SHA256SUMS.txt")' release.json
+          gh release download "$TAG" --repo "$GH_REPO" -p "$ZIP" -p SHA256SUMS.txt -D verify
+          cmp SHA256SUMS.txt verify/SHA256SUMS.txt
+          (cd verify && sha256sum --check SHA256SUMS.txt)
+          jq -r .url release.json >> "$GITHUB_STEP_SUMMARY"
