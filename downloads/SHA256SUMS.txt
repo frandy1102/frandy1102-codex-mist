@@ -1,1 +1,2 @@
+7e984811f9a9edc6cef03d2bfaa881c81ec25bfcc4a2a9b60cd960323693bf16  Codex-Mist-v2.4.0-win-x64.zip
 5a2e4ea51eecb7c05d0fc38209db56879373ae7dba2b0598f53fae251fde9b5c  Codex-Mist-v2.3.1-win-x64.zip

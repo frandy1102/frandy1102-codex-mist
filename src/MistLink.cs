@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading;
 using H=System.IntPtr;
 [assembly:System.Reflection.AssemblyTitle("雾面 · Codex 窗口联动")]
-[assembly:System.Reflection.AssemblyVersion("2.3.1.0")]
+[assembly:System.Reflection.AssemblyVersion("2.4.0.0")]
 
 static class MistLink {
     static readonly string Home=AppDomain.CurrentDomain.BaseDirectory;

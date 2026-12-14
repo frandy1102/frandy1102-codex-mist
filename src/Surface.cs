@@ -82,6 +82,9 @@ sealed class GlassWindow:Window {
             w=Native.GetWindow(w,3);
             if(w==hwnd)return true;
             if(w==H.Zero)return false;
+            // The layer must be the nearest visible window *above Codex*,
+            // not above the application covering it.
+            if(Native.OnDesktop(w))return false;
         }
         return false;
     }
@@ -91,7 +94,7 @@ sealed class GlassWindow:Window {
     bool Place(H host,Native.Box b,bool moveInStack){
         const int quiet=0x10|0x200, show=0x40, keepOrder=0x04;
         H predecessor=Native.GetWindow(host,3);
-        if(host!=Native.GetForegroundWindow())return false;
+        if(!Native.OnDesktop(host))return false;
         int flags=quiet|show;
         if(!moveInStack||predecessor==hwnd){
             flags|=keepOrder;
@@ -102,8 +105,12 @@ sealed class GlassWindow:Window {
         // Do not retain a topmost flag, even if the predecessor was topmost.
         if((Native.GetWindowLong(hwnd,-20)&8)!=0)
             Native.SetWindowPos(hwnd,new H(-2),0,0,0,0,quiet|3);
-        if(Native.GetForegroundWindow()!=host){Conceal();return false;}
-        if(moved&&Native.IsWindowVisible(hwnd)&&Above(host))return true;
+        if(!Native.OnDesktop(host)){Conceal();return false;}
+        if(moved&&Native.IsWindowVisible(hwnd)&&Above(host)&&(Native.GetWindowLong(hwnd,-20)&8)==0){
+            if(Opacity!=1)Opacity=1;
+            return true;
+        }
+        Opacity=0;
         // The predecessor can vanish during the call (for example an IME
         // popup). Re-read the order on the next pass without stealing focus.
         misses++;
@@ -111,14 +118,14 @@ sealed class GlassWindow:Window {
         return false;
     }
     public bool Track(H host,ImageSource picture){
-        if(host==H.Zero||Native.GetForegroundWindow()!=host){Conceal();return false;}
+        if(!Native.OnDesktop(host)){Conceal();return false;}
         var b=Native.Bounds(host);
         if(b.W<340||b.Height<240){Conceal();return false;}
         long now=DateTime.UtcNow.Ticks/10000;
         if(now<retryAfter)return false;
         bool first=!IsVisible||attached!=host;
-        if(!IsVisible)Show();
-        bool covered=!first&&(!Native.IsWindowVisible(hwnd)||!Above(host));
+        if(!IsVisible){Opacity=0;Show();}
+        bool covered=!first&&(Opacity==0||!Native.IsWindowVisible(hwnd)||!Above(host));
         Native.Box rect;
         bool shifted=!Native.GetWindowRect(hwnd,out rect)||rect.W!=b.W||rect.Height!=b.Height||rect.X!=b.X||rect.Y!=b.Y;
         if(first||covered||shifted||b.X!=last.X||b.Y!=last.Y||b.W!=last.W||b.Height!=last.Height){
@@ -131,5 +138,5 @@ sealed class GlassWindow:Window {
         }
         return Native.IsWindowVisible(hwnd)&&Frost.Ready(picture)&&Above(host);
     }
-    public void Conceal(){attached=H.Zero;retryAfter=0;misses=0;if(IsVisible)Hide();}
+    public void Conceal(){attached=H.Zero;retryAfter=0;misses=0;if(IsVisible){Opacity=0;Hide();}}
 }

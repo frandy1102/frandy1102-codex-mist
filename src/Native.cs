@@ -20,6 +20,9 @@ static class Native {
     [DllImport("user32.dll")] public static extern int SetWindowLong(H h,int index,int value);
     [DllImport("user32.dll")] public static extern H GetWindow(H h,int cmd);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern H FindWindow(string c,string title);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern H FindWindowEx(H parent,H after,string cls,string title);
+    [DllImport("user32.dll")] static extern H MonitorFromWindow(H h,uint flags);
+    [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")] static extern int CloakState(H h,int attribute,out int value,int size);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(H h,StringBuilder s,int n);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(H h,out int pid);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(H h,H after,int x,int y,int w,int b,int flags);
@@ -36,8 +39,14 @@ static class Native {
     [DllImport("user32.dll")] public static extern bool DestroyIcon(H icon);
     public static int Pid(H h){int id;GetWindowThreadProcessId(h,out id);return id;}
     public static string PathOf(H h){try{using(var p=Process.GetProcessById(Pid(h)))return p.MainModule.FileName;}catch{return "";}}
+    public static bool OnDesktop(H h){
+        if(h==H.Zero||!IsWindowVisible(h)||IsIconic(h)||MonitorFromWindow(h,0)==H.Zero)return false;
+        int flags;
+        return CloakState(h,14,out flags,4)!=0||flags==0;
+    }
     public static bool IsCodex(H h){
-        if(h==H.Zero||!IsWindowVisible(h)||IsIconic(h)||GetWindow(h,4)!=H.Zero||(GetWindowLong(h,-16)&0x60000)==0)return false;
+        if(!OnDesktop(h)||GetWindow(h,4)!=H.Zero||(GetWindowLong(h,-16)&0x60000)==0||
+            (GetWindowLong(h,-20)&0x80)!=0)return false;
         var s=new StringBuilder(100);GetClassName(h,s,100);
         if(s.ToString()!="Chrome_WidgetWin_1")return false;
         string p=PathOf(h).ToLowerInvariant();
@@ -45,10 +54,12 @@ static class Native {
     }
     public static H Target(){
         H h=GetForegroundWindow();if(IsCodex(h))return h;
-        foreach(string name in new string[]{"ChatGPT","Codex"})
-            foreach(Process p in Process.GetProcessesByName(name))using(p){
-                try{if(IsCodex(p.MainWindowHandle))return p.MainWindowHandle;}catch{}
-            }
+        h=H.Zero;
+        for(int i=0;i<256;i++){
+            h=FindWindowEx(H.Zero,h,"Chrome_WidgetWin_1",null);
+            if(h==H.Zero)break;
+            if(IsCodex(h))return h;
+        }
         return H.Zero;
     }
     public static Box Bounds(H h){

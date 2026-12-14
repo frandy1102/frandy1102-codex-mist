@@ -17,7 +17,7 @@ using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 using H=System.IntPtr;
 [assembly:AssemblyTitle("雾面 · Codex 玻璃工坊")]
-[assembly:AssemblyVersion("2.3.1.0")]
+[assembly:AssemblyVersion("2.4.0.0")]
 partial class Tool : IDisposable {
     static string Id=@"Local\CodexMist.Windows.";
     static string Home=AppDomain.CurrentDomain.BaseDirectory;
@@ -55,6 +55,7 @@ partial class Tool : IDisposable {
         }catch(Exception e){Log("Start error "+e.GetType()+" "+e.Message+" "+e.StackTrace);return 1;}
     }
     readonly DispatcherTimer tick=new DispatcherTimer(DispatcherPriority.Background);
+    readonly int selfPid=Process.GetCurrentProcess().Id;
     readonly EventWaitHandle show=new EventWaitHandle(false,EventResetMode.AutoReset,Id+"show"),
         resume=new EventWaitHandle(false,EventResetMode.AutoReset,Id+"resume"),
         stop=new EventWaitHandle(false,EventResetMode.AutoReset,Id+"stop");
@@ -74,6 +75,7 @@ partial class Tool : IDisposable {
     Feed feed;
     Preferences applied,draft;
     H host,foreground;
+    int hostPid;
     bool enabled,editing,busy,disposed,previewPaused;
     bool bindPending;
     long bindAt,bindRetry,orderReport;
@@ -356,18 +358,33 @@ partial class Tool : IDisposable {
         if(show.WaitOne(0))Open();
         long ms=Now;
         H f=Native.GetForegroundWindow();
-        if(f!=foreground||ms>=recheck){
+        // Focus chooses the preferred Codex window, not whether the wallpaper
+        // exists. Keep tracking it when another process becomes active.
+        bool lost=host!=H.Zero&&(!Native.OnDesktop(host)||Native.Pid(host)!=hostPid);
+        if(f!=foreground||lost||ms>=recheck){
             H prior=host;
-            foreground=f;host=Native.IsCodex(f)?f:H.Zero;recheck=ms+2500;
+            foreground=f;
+            if(Native.IsCodex(f))host=f;
+            else if(lost||!Native.IsCodex(host))host=Native.Target();
+            hostPid=host==H.Zero?0:Native.Pid(host);
+            recheck=ms+(host==H.Zero?350:2500);
             if(host!=H.Zero&&prior!=host)QueueBinding();
         }
         // A panel behind Codex must never suppress the saved wallpaper. Keep
         // the draft separate; returning to the panel resumes that preview.
         if(editing){
-            if(enabled&&host!=H.Zero&&!previewPaused){
+            if(enabled&&host!=H.Zero&&!previewPaused&&!panel.IsActive&&
+                (f==host||Native.Pid(f)!=selfPid)){
                 previewPaused=true;feed.Select(applied,false);QueueBinding();
             }
-            if(!previewPaused){glass.Conceal();feed.Tick(draft);lastUse=ms;return;}
+            if(!previewPaused){
+                feed.Tick(draft);lastUse=ms;
+                if(enabled&&host!=H.Zero&&feed.Valid&&draft.Mode==applied.Mode&&draft.File==applied.File){
+                    if(!glass.IsVisible)BindToHost();
+                    glass.Track(host,feed.Picture);
+                }else glass.Conceal();
+                return;
+            }
         }
         if(!enabled)return;
         if(host==H.Zero){
